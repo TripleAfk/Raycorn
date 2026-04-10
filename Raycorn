@@ -1,0 +1,136 @@
+-- Simple Roblox Mobile Aim Hub (LocalScript) -- Place in StarterGui!
+
+-- ========== Services ==========
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Camera = workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
+
+-- ========== State ==========
+local settings = {
+    aimAssist = false,
+    debugMode = false,
+    visualIndicator = false,
+}
+
+-- ========== ScreenGui Setup ==========
+local gui = Instance.new("ScreenGui")
+gui.Name = "AimHubGUI"
+gui.ResetOnSpawn = false
+gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+-- Center reticle
+local reticle = Instance.new("Frame")
+reticle.Size = UDim2.new(0, 48, 0, 48)
+reticle.AnchorPoint = Vector2.new(0.5, 0.5)
+reticle.Position = UDim2.new(0.5, 0, 0.5, 0)
+reticle.BackgroundTransparency = 1
+reticle.Parent = gui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(1, 0)
+corner.Parent = reticle
+
+local stroke = Instance.new("UIStroke")
+stroke.Thickness = 5
+stroke.Color = Color3.fromRGB(255,255,255)
+stroke.Parent = reticle
+
+-- ========== Utility Functions ==========
+local function updateButton(button, state)
+    button.Text = button.Name .. ": " .. (state and "ON" or "OFF")
+end
+
+-- ========== Create Toggle Buttons ==========
+local buttonY = 40
+local addButton = function(name, callback)
+    local button = Instance.new("TextButton")
+    button.Name = name
+    button.Text = name .. ": OFF"
+    button.Size = UDim2.new(0, 220, 0, 48)
+    button.Position = UDim2.new(0, 24, 0, buttonY)
+    button.AnchorPoint = Vector2.new(0,0)
+    button.BackgroundColor3 = Color3.fromRGB(40,43,54)
+    button.TextColor3 = Color3.fromRGB(255,255,255)
+    button.Font = Enum.Font.GothamBold
+    button.TextSize = 24
+    button.Parent = gui
+    button.AutoButtonColor = true
+    buttonY = buttonY + 56
+
+    button.MouseButton1Click:Connect(function()
+        callback()
+        updateButton(button, settings[name])
+    end)
+    updateButton(button, settings[name])
+    return button
+end
+
+addButton("aimAssist", function()
+    settings.aimAssist = not settings.aimAssist
+end)
+
+addButton("debugMode", function()
+    settings.debugMode = not settings.debugMode
+end)
+
+addButton("visualIndicator", function()
+    settings.visualIndicator = not settings.visualIndicator
+end)
+
+-- ========== Aim Logic ==========
+local function get_angle(x1, y1, x2, y2)
+    return math.atan2(y2-y1, x2-x1)
+end
+
+local function angle_diff(a, b)
+    return ((a-b + math.pi) % (2*math.pi)) - math.pi
+end
+
+local function worldTo2D(pos)
+    local vec, onScreen = Camera:WorldToViewportPoint(pos)
+    return vec.X, vec.Y, onScreen
+end
+
+local function find_best_target(center, targets, radius, cone)
+    local best_angle, best_distance = nil, radius
+    for _,t in ipairs(targets) do
+        local dist = math.sqrt((t[1]-center[1])^2 + (t[2]-center[2])^2)
+        if dist <= best_distance then
+            local ang = get_angle(center[1], center[2], t[1], t[2])
+            if math.abs(angle_diff(ang, 0)) <= cone then
+                best_distance, best_angle = dist, ang
+            end
+        end
+    end
+    return best_angle
+end
+
+-- ========== Main Loop ==========
+RunService.RenderStepped:Connect(function()
+    -- Collect targets (other players' Heads on screen)
+    local targets = {}
+    for _,p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("Head") then
+            local hx, hy, onscreen = worldTo2D(p.Character.Head.Position)
+            if onscreen then table.insert(targets, {hx, hy}) end
+        end
+    end
+    -- 2D center of screen
+    local cx, cy = Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2
+    local radius, cone = 140, math.rad(40)
+
+    -- (Optional) Aim Assist logic could go here (requires manipulating camera/player, not provided)
+
+    -- Visual Indicator
+    if settings.visualIndicator then
+        local best_angle = find_best_target({cx,cy}, targets, radius, cone)
+        if best_angle then
+            stroke.Color = Color3.fromRGB(255, 80, 80)
+        else
+            stroke.Color = Color3.fromRGB(255, 255, 255)
+        end
+    else
+        stroke.Color = Color3.fromRGB(255, 255, 255)
+    end
+end)
